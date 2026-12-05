@@ -21,6 +21,7 @@ python3 ./XFCE-Dynamic-Workspace/dynamic_workspaces.py
 
 ## Options
 - `--min N`: workspaces 1 to N always exist, even when they are empty (default: 1). Above N, workspaces are added and removed dynamically. The default can be changed in `DEFAULT_MINIMUM` at the top of the script. Note that the number of workspaces in Xfce's settings can't be used for this, because xfsettingsd overwrites it every time the number of workspaces changes.
+- `--max N`: safety limit (default: 16). The script never adds an empty workspace beyond N, in case some special window is counted by mistake; it never removes workspaces that have windows, and if `--min` is higher, the minimum wins. When the limit is reached, a warning is printed. The default can be changed in `DEFAULT_MAXIMUM`.
 - `--no-notify`: don't show a notification when switching workspaces.
 - `--debug`: print debugging information.
 

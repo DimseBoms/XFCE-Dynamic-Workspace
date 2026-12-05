@@ -11,21 +11,28 @@ import subprocess
 import sys
 
 
-# Default value, used when the option --min is not given.
+# Default values, used when the options --min / --max are not given.
 # DEFAULT_MINIMUM: workspaces 1..N always exist, even if empty.
+# DEFAULT_MAXIMUM: safety limit, no empty workspaces are added beyond it.
 DEFAULT_MINIMUM = 1
+DEFAULT_MAXIMUM = 16
 
 
 class DynamicWorkspaces:
     # Self initialization
     # minimum: workspaces 1..minimum always exist (--min).
+    # maximum: safety limit, the script never adds workspaces beyond it, in
+    # case some special window counts by mistake (--max). It never removes
+    # occupied workspaces, and if the minimum is higher, the minimum wins.
     # Note: the minimum can't be read from Settings > Workspaces, because
     # xfsettingsd overwrites that value with the current number of workspaces
     # every time it changes.
-    def __init__(self, DEBUG=False, NOTIFY=True, MINIMUM=DEFAULT_MINIMUM):
+    def __init__(self, DEBUG=False, NOTIFY=True, MINIMUM=DEFAULT_MINIMUM, MAXIMUM=DEFAULT_MAXIMUM):
         self.DEBUG = DEBUG
         self.NOTIFY = NOTIFY
         self.minimum = max(MINIMUM, 1)
+        self.maximum = max(MAXIMUM, self.minimum)
+        self.warned_maximum = False
         # Programs whose windows never count, even if they look like normal
         # windows. Each entry is matched (case-insensitive) against the window
         # class (WM_CLASS, see it with "xprop WM_CLASS") or "instance.role".
@@ -90,9 +97,22 @@ class DynamicWorkspaces:
                 self.remove_workspace_by_index(index, active_index, count)
                 return
 
-        # Wanted number of workspaces: at least the minimum, one empty after the
-        # last occupied one, and never fewer than needed to keep the active one.
-        wanted = max(self.minimum, highest + 2, active_index + 1)
+        # Wanted number of workspaces: at least the minimum, never fewer than
+        # needed to keep the occupied and the active ones, plus one empty after
+        # the last occupied one unless that goes over the maximum (a safety
+        # limit in case some special window counts by mistake).
+        wanted = max(self.minimum, highest + 1, active_index + 1,
+                     min(highest + 2, self.maximum))
+        # Warn once each time the limit is reached
+        if highest + 2 > self.maximum:
+            if not self.warned_maximum:
+                print(f"Reached the maximum of {self.maximum} workspaces: no empty "
+                      "workspace is added at the end. If you didn't fill them "
+                      "yourself, run with --debug to find the window that counts "
+                      "by mistake.", file=sys.stderr, flush=True)
+                self.warned_maximum = True
+        else:
+            self.warned_maximum = False
         if wanted != count:
             self.set_workspace_count(wanted)
 
@@ -230,7 +250,9 @@ if __name__ == '__main__':
             print("Notifications disabled")
             NOTIFY = False
     MINIMUM = read_number_option("--min", DEFAULT_MINIMUM)
+    MAXIMUM = read_number_option("--max", DEFAULT_MAXIMUM)
     print("Started workspace indicator")
-    workspace_handler = DynamicWorkspaces(DEBUG, NOTIFY, MINIMUM)
-    print(f"Minimum workspaces: {workspace_handler.minimum}", flush=True)
+    workspace_handler = DynamicWorkspaces(DEBUG, NOTIFY, MINIMUM, MAXIMUM)
+    print(f"Workspaces: minimum {workspace_handler.minimum}, "
+          f"maximum {workspace_handler.maximum}", flush=True)
     workspace_handler.connect_signals()
