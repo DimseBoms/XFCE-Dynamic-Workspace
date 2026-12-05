@@ -8,7 +8,7 @@ This project has only been tested on XFCE, but it should work on other desktop e
 ```bash
 # Install the required dependencies:
 # Ubuntu/Debian
-sudo apt install python3-gi libwnck-3.0 wmctrl
+sudo apt install python3-gi gir1.2-wnck-3.0 gir1.2-notify-0.7 wmctrl
 # Fedora
 sudo dnf install python3-gobject libwnck3 wmctrl
 
