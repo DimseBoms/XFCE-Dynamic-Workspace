@@ -140,24 +140,48 @@ class DynamicWorkspaces:
         if active_index > index:
             os.system(f"wmctrl -s {active_index - 1}")
 
-    def adjust_at_startup(self):
+    # Several events usually arrive together (e.g. moving a window, and our own
+    # changes fire more). Instead of handling each one, wait until they stop
+    # for a moment and handle them all at once.
+    def schedule_update(self, *args):
+        if not self.update_pending:
+            self.update_pending = True
+            GLib.timeout_add(100, self.run_scheduled_update)
+
+    def run_scheduled_update(self):
+        self.update_pending = False
         self.handle_dynamic_workspace()
         return False  # run only once
+
+    # Listens to changes in a window that decide whether it counts: being sent
+    # to another workspace, put on all workspaces (state), or changing its
+    # type or class. The screen has no signal for these, so each window is
+    # connected on its own.
+    def watch_window(self, window):
+        for signal_name in ("workspace-changed", "state-changed", "type-changed", "class-changed"):
+            window.connect(signal_name, self.schedule_update)
+
+    def on_window_opened(self, in_screen, window):
+        self.watch_window(window)
+        self.schedule_update()
 
     # Assigns functions to Wnck.Screen signals. Check out the API docs at
     # "http://lazka.github.io/pgi-docs/index.html#Wnck-3.0/classes/Screen.html"
     def connect_signals(self):
+        self.update_pending = False
         # Adjust the workspaces once at startup, keeping the windows where they
         # are. It runs from the main loop, once wnck has read everything.
         self.screen.force_update()
-        GLib.idle_add(self.adjust_at_startup)
+        for window in self.screen.get_windows():
+            self.watch_window(window)
+        self.schedule_update()
         if self.NOTIFY:
             self.screen.connect("active-workspace-changed", self.update_notification)
-        self.screen.connect("active-workspace-changed", self.handle_dynamic_workspace)
-        self.screen.connect("workspace-created", self.handle_dynamic_workspace)
-        self.screen.connect("workspace-destroyed", self.handle_dynamic_workspace)
-        self.screen.connect("window-opened", self.handle_dynamic_workspace)
-        self.screen.connect("window-closed", self.handle_dynamic_workspace)
+        self.screen.connect("active-workspace-changed", self.schedule_update)
+        self.screen.connect("workspace-created", self.schedule_update)
+        self.screen.connect("workspace-destroyed", self.schedule_update)
+        self.screen.connect("window-opened", self.on_window_opened)
+        self.screen.connect("window-closed", self.schedule_update)
         Gtk.main()
 
 
