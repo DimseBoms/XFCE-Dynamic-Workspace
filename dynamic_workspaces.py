@@ -26,16 +26,12 @@ class DynamicWorkspaces:
         self.DEBUG = DEBUG
         self.NOTIFY = NOTIFY
         self.minimum = max(MINIMUM, 1)
-        self.window_blacklist = [
-            "Skrivebord",
-            "Desktop",
-            "xfdashboard",
-            "xfce4-panel",
-            "plank",
-            "xfce4-notifyd",
-            "Whisker Menu"
-        ]
-        self.window_classrole_blacklist = [
+        # Programs whose windows never count, even if they look like normal
+        # windows. Each entry is matched (case-insensitive) against the window
+        # class (WM_CLASS, see it with "xprop WM_CLASS") or "instance.role".
+        # Most special windows (desktop, panels, menus, notifications, drop-down
+        # terminals) are already ignored by type, so this is usually enough.
+        self.window_class_blacklist = [
             "tilix.quake"
         ]
         signal.signal(signal.SIGINT, signal.SIG_DFL)
@@ -77,10 +73,10 @@ class DynamicWorkspaces:
         active = self.screen.get_active_workspace()
         active_index = active.get_number() if active else 0
 
-        # Indexes of the workspaces that have at least one (non blacklisted) window.
+        # Indexes of the workspaces that have at least one window that counts.
         # Windows on all workspaces have no workspace of their own (None).
         occupied = set()
-        for window in self.remove_blacklist(self.screen.get_windows()):
+        for window in self.counted_windows():
             workspace = window.get_workspace()
             if workspace is not None:
                 occupied.add(workspace.get_number())
@@ -100,26 +96,46 @@ class DynamicWorkspaces:
         if wanted != count:
             self.set_workspace_count(wanted)
 
-    # Removes blacklisted windows from the list of visible windows
-    def remove_blacklist(self, windows):
-        i = 0
-        while len(windows) > i:
-            # print(windows[i].get_name())
-            if windows[i].is_sticky():
-                windows.pop(i)
-                i -= 1
-            elif windows[i].get_name() in self.window_blacklist:
-                windows.pop(i)
-                i -= 1
-            elif windows[i].get_role() is not None:
-                if '.'.join((windows[i].get_class_instance_name(), windows[i].get_role())) in self.window_classrole_blacklist:
-                    windows.pop(i)
-                    i -= 1
-            i += 1
+    # Window types that are "real" windows. The rest (desktop, docks/panels,
+    # menus, toolbars, utilities, splash screens) never count.
+    COUNTED_TYPES = (Wnck.WindowType.NORMAL, Wnck.WindowType.DIALOG)
+
+    # Decides whether a window keeps its workspace alive. Windows on all
+    # workspaces are not checked here: they have no workspace of their own
+    # (get_workspace() returns None) and handle_dynamic_workspace skips them.
+    def counts(self, window):
+        if window.get_window_type() not in self.COUNTED_TYPES:
+            return False
+        # Windows hidden from the taskbar (notifications, drop-down terminals,
+        # desktop widgets...) are not "work" windows
+        if window.is_skip_tasklist():
+            return False
+        names = {window.get_class_group_name() or "", window.get_class_instance_name() or ""}
+        if window.get_role():
+            names.add(f"{window.get_class_instance_name()}.{window.get_role()}")
+        blacklist = {entry.lower() for entry in self.window_class_blacklist}
+        return not any(name.lower() in blacklist for name in names if name)
+
+    # Returns the windows that count. In debug mode, prints every window with
+    # the data used to decide, to find what to add to the blacklist.
+    def counted_windows(self):
+        result = []
+        for window in self.screen.get_windows():
+            counted = self.counts(window)
+            if counted:
+                result.append(window)
+            if self.DEBUG:
+                workspace = window.get_workspace()
+                print(f"{'COUNTS ' if counted else 'ignored'} "
+                      f"class={window.get_class_group_name()} "
+                      f"instance={window.get_class_instance_name()} "
+                      f"type={window.get_window_type().value_nick} "
+                      f"skip_tasklist={window.is_skip_tasklist()} "
+                      f"workspace={workspace.get_number() + 1 if workspace else 'all'} "
+                      f"title={window.get_name()!r}", flush=True)
         if self.DEBUG:
-            for window in windows:
-                print(window.get_name())
-        return windows
+            print("---", flush=True)
+        return result
 
     # Changes the number of workspaces with wmctrl. Workspaces removed from the
     # end must be empty (handle_dynamic_workspace makes sure of that).
@@ -154,8 +170,8 @@ class DynamicWorkspaces:
         return False  # run only once
 
     # Listens to changes in a window that decide whether it counts: being sent
-    # to another workspace, put on all workspaces (state), or changing its
-    # type or class. The screen has no signal for these, so each window is
+    # to another workspace, put on all workspaces or hidden from the taskbar
+    # (state), or changing its type or class. The screen has no signal for these, so each window is
     # connected on its own.
     def watch_window(self, window):
         for signal_name in ("workspace-changed", "state-changed", "type-changed", "class-changed"):

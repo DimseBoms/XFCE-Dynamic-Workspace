@@ -2,7 +2,7 @@
 This project aims to provide XFCE with dynamic workspaces similar to those found in the GNOME desktop environment. Use in conjunction with Xfdashboard and you got yourself a Gnome lite.
 
 ## Compatibility
-This project has only been tested on XFCE, but it should work on other desktop environments as long as they are compatible with wnck and wmctrl. If there are issues with windows that should not be taken into consideration (panels, docks, etc) when handling workspaces, they can be added to the blacklist inside the script itself (see `Adding windows to the blacklist`). It will only work on X11 though as libwnck and wmctrl do not support wayland.
+This project has only been tested on XFCE, but it should work on other desktop environments as long as they are compatible with wnck and wmctrl. Special windows (desktop, panels, docks, menus, notifications, drop-down terminals...) are ignored automatically; if one still causes trouble, it can be added to the blacklist inside the script itself (see `Adding windows to the blacklist`). It will only work on X11 though as libwnck and wmctrl do not support wayland.
 
 ## Installation:
 ```bash
@@ -24,8 +24,11 @@ python3 ./XFCE-Dynamic-Workspace/dynamic_workspaces.py
 - `--no-notify`: don't show a notification when switching workspaces.
 - `--debug`: print debugging information.
 
+## Which windows count
+Only windows that are of type normal or dialog and appear in the taskbar keep a workspace alive. Desktop, panels, docks, menus, toolbars, splash screens, notifications, drop-down terminals and other windows hidden from the taskbar are ignored, as are windows shown on all workspaces. This works the same in any language, because it doesn't depend on window titles.
+
 ## Adding windows to the blacklist
-If you are having issues and workspaces seem to pile up getting added one after another in a continous loop, you most likely have a special window that needs to be blacklisted. To add the window to the blacklist you can add a new entry to the list inside the code (self.window_blacklist on line 18). To find out which window is giving you trouble you can start the script manually with the `--debug` flag to make it print all window names. It is usually a dock, panel or some other type of "static", special window that is the culprit.
+If workspaces seem to pile up, getting added one after another in a continuous loop, some special window is still being counted. Start the script manually with the `--debug` flag: it prints every window with its class, type, whether it is hidden from the taskbar, its workspace and whether it counts. Add the class of the culprit to `self.window_class_blacklist` inside the script. Entries are matched (case-insensitive) against the window class (`WM_CLASS`, shown by `xprop WM_CLASS` when you click a window) or against `instance.role` (e.g. `tilix.quake`).
 
 ## Add the script to autostart:
 Add an autostart entry with the exec=
