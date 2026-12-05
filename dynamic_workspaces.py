@@ -24,12 +24,15 @@ class DynamicWorkspaces:
     # maximum: safety limit, the script never adds workspaces beyond it, in
     # case some special window counts by mistake (--max). It never removes
     # occupied workspaces, and if the minimum is higher, the minimum wins.
+    # number_names: name every workspace with its number (--number-names).
     # Note: the minimum can't be read from Settings > Workspaces, because
     # xfsettingsd overwrites that value with the current number of workspaces
     # every time it changes.
-    def __init__(self, DEBUG=False, NOTIFY=True, MINIMUM=DEFAULT_MINIMUM, MAXIMUM=DEFAULT_MAXIMUM):
+    def __init__(self, DEBUG=False, NOTIFY=True, MINIMUM=DEFAULT_MINIMUM,
+                 MAXIMUM=DEFAULT_MAXIMUM, NUMBER_NAMES=False):
         self.DEBUG = DEBUG
         self.NOTIFY = NOTIFY
+        self.number_names = NUMBER_NAMES
         self.minimum = max(MINIMUM, 1)
         self.maximum = max(MAXIMUM, self.minimum)
         self.warned_maximum = False
@@ -176,6 +179,23 @@ class DynamicWorkspaces:
         if active_index > index:
             os.system(f"wmctrl -s {active_index - 1}")
 
+    # Names every workspace with its number ("1", "2", "3"...), up to the
+    # maximum. Xfce only: xfsettingsd takes the names from this xfconf list,
+    # and gives long default names ("Workspace N") to workspaces beyond the end
+    # of the list. Names go by position, so they stay right when a workspace
+    # in the middle is removed. It replaces any names set by hand.
+    def apply_number_names(self):
+        count = max(self.maximum, len(self.screen.get_workspaces()))
+        command = ["xfconf-query", "-c", "xfwm4", "-p", "/general/workspace_names",
+                   "-n", "-a"]
+        for number in range(1, count + 1):
+            command += ["-t", "string", "-s", str(number)]
+        try:
+            subprocess.run(command, check=True)
+        except (OSError, subprocess.CalledProcessError) as error:
+            print(f"Could not set the workspace names with xfconf-query: {error}",
+                  file=sys.stderr, flush=True)
+
     # Several events usually arrive together (e.g. moving a window, and our own
     # changes fire more). Instead of handling each one, wait until they stop
     # for a moment and handle them all at once.
@@ -208,6 +228,8 @@ class DynamicWorkspaces:
         # Adjust the workspaces once at startup, keeping the windows where they
         # are. It runs from the main loop, once wnck has read everything.
         self.screen.force_update()
+        if self.number_names:
+            self.apply_number_names()
         for window in self.screen.get_windows():
             self.watch_window(window)
         self.schedule_update()
@@ -242,6 +264,7 @@ def read_number_option(name, default):
 if __name__ == '__main__':
     DEBUG = False
     NOTIFY = True
+    NUMBER_NAMES = False
     for arg in sys.argv:
         if arg == "--debug":
             print("Debug mode enabled")
@@ -249,10 +272,13 @@ if __name__ == '__main__':
         elif arg == "--no-notify":
             print("Notifications disabled")
             NOTIFY = False
+        elif arg == "--number-names":
+            print("Workspaces will be named with their number")
+            NUMBER_NAMES = True
     MINIMUM = read_number_option("--min", DEFAULT_MINIMUM)
     MAXIMUM = read_number_option("--max", DEFAULT_MAXIMUM)
     print("Started workspace indicator")
-    workspace_handler = DynamicWorkspaces(DEBUG, NOTIFY, MINIMUM, MAXIMUM)
+    workspace_handler = DynamicWorkspaces(DEBUG, NOTIFY, MINIMUM, MAXIMUM, NUMBER_NAMES)
     print(f"Workspaces: minimum {workspace_handler.minimum}, "
           f"maximum {workspace_handler.maximum}", flush=True)
     workspace_handler.connect_signals()
