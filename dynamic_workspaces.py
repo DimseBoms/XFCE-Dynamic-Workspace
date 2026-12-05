@@ -11,11 +11,21 @@ import subprocess
 import sys
 
 
+# Default value, used when the option --min is not given.
+# DEFAULT_MINIMUM: workspaces 1..N always exist, even if empty.
+DEFAULT_MINIMUM = 1
+
+
 class DynamicWorkspaces:
     # Self initialization
-    def __init__(self, DEBUG=False, NOTIFY=True):
+    # minimum: workspaces 1..minimum always exist (--min).
+    # Note: the minimum can't be read from Settings > Workspaces, because
+    # xfsettingsd overwrites that value with the current number of workspaces
+    # every time it changes.
+    def __init__(self, DEBUG=False, NOTIFY=True, MINIMUM=DEFAULT_MINIMUM):
         self.DEBUG = DEBUG
         self.NOTIFY = NOTIFY
+        self.minimum = max(MINIMUM, 1)
         self.window_blacklist = [
             "Skrivebord",
             "Desktop",
@@ -51,10 +61,11 @@ class DynamicWorkspaces:
             except:
                 pass
 
-    # Main logic for handling of dynamic workspaces. Works like GNOME: empty
-    # workspaces in the middle are removed and there is always one empty
-    # workspace at the end. It looks at the whole state each time, so it can be
-    # called from any signal.
+    # Main logic for handling of dynamic workspaces.
+    # Workspaces 1..minimum are fixed: they are never removed, even if empty.
+    # Above the minimum, workspaces behave like in GNOME: empty ones in the
+    # middle are removed and there is always one empty workspace at the end.
+    # It looks at the whole state each time, so it can be called from any signal.
     def handle_dynamic_workspace(self, *args):
         try:
             workspaces = self.screen.get_workspaces()
@@ -75,17 +86,17 @@ class DynamicWorkspaces:
                 occupied.add(workspace.get_number())
         highest = max(occupied) if occupied else -1
 
-        # Remove one empty workspace before the last occupied one (never the
-        # active one). Only one per call: removing it fires "workspace-destroyed",
+        # Remove one empty workspace between the fixed ones and the last
+        # occupied one (never the active one). Only one per call: removing it fires "workspace-destroyed",
         # which calls this method again with fresh data.
-        for index in range(0, highest):
+        for index in range(self.minimum, highest):
             if index not in occupied and index != active_index:
                 self.remove_workspace_by_index(index, active_index, count)
                 return
 
-        # Wanted number of workspaces: one empty after the last occupied one,
-        # and never fewer than needed to keep the active one.
-        wanted = max(1, highest + 2, active_index + 1)
+        # Wanted number of workspaces: at least the minimum, one empty after the
+        # last occupied one, and never fewer than needed to keep the active one.
+        wanted = max(self.minimum, highest + 2, active_index + 1)
         if wanted != count:
             self.set_workspace_count(wanted)
 
@@ -150,6 +161,23 @@ class DynamicWorkspaces:
         Gtk.main()
 
 
+# Reads a numeric option given as "--min 3" or "--min=3"
+def read_number_option(name, default):
+    args = sys.argv[1:]
+    for i, arg in enumerate(args):
+        value = None
+        if arg == name and i + 1 < len(args):
+            value = args[i + 1]
+        elif arg.startswith(name + "="):
+            value = arg.split("=", 1)[1]
+        if value is not None:
+            try:
+                return int(value)
+            except ValueError:
+                sys.exit(f"{name} needs a whole number, got {value!r}")
+    return default
+
+
 # Starts the program
 if __name__ == '__main__':
     DEBUG = False
@@ -161,6 +189,8 @@ if __name__ == '__main__':
         elif arg == "--no-notify":
             print("Notifications disabled")
             NOTIFY = False
+    MINIMUM = read_number_option("--min", DEFAULT_MINIMUM)
     print("Started workspace indicator")
-    workspace_handler = DynamicWorkspaces(DEBUG, NOTIFY)
+    workspace_handler = DynamicWorkspaces(DEBUG, NOTIFY, MINIMUM)
+    print(f"Minimum workspaces: {workspace_handler.minimum}", flush=True)
     workspace_handler.connect_signals()

@@ -19,6 +19,11 @@ git clone https://github.com/DimseBoms/XFCE-Dynamic-Workspace
 python3 ./XFCE-Dynamic-Workspace/dynamic_workspaces.py
 ```
 
+## Options
+- `--min N`: workspaces 1 to N always exist, even when they are empty (default: 1). Above N, workspaces are added and removed dynamically. The default can be changed in `DEFAULT_MINIMUM` at the top of the script. Note that the number of workspaces in Xfce's settings can't be used for this, because xfsettingsd overwrites it every time the number of workspaces changes.
+- `--no-notify`: don't show a notification when switching workspaces.
+- `--debug`: print debugging information.
+
 ## Adding windows to the blacklist
 If you are having issues and workspaces seem to pile up getting added one after another in a continous loop, you most likely have a special window that needs to be blacklisted. To add the window to the blacklist you can add a new entry to the list inside the code (self.window_blacklist on line 18). To find out which window is giving you trouble you can start the script manually with the `--debug` flag to make it print all window names. It is usually a dock, panel or some other type of "static", special window that is the culprit.
 
